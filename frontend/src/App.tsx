@@ -1,34 +1,191 @@
-import { useEffect, useState } from 'react'
-import { Call } from '@wailsio/runtime'
-import './anchor.css'
+import { useCallback, useEffect, useState } from "react";
+import {
+  createProfile,
+  formatBackendError,
+  getState,
+  selectProfile,
+  setStartWithWindows,
+  subscribeToKeyEvents,
+  subscribeToState,
+  toggleCapture,
+  type AppState,
+} from "./api/anchor";
+import { ErrorBanner } from "./components/common/ErrorBanner";
+import { DashboardView } from "./components/dashboard/DashboardView";
+import { Header } from "./components/layout/Header";
+import { Sidebar } from "./components/layout/Sidebar";
+import { ProfilesView } from "./components/profiles/ProfilesView";
+import { SettingsView } from "./components/settings/SettingsView";
+import type { NavPage } from "./types/navigation";
 
-type Profile = { id: string; name: string }
-type State = { profiles: Profile[]; activeProfile: string; capture: boolean; shortcut: string; launchBehavior: string; startWithWindows: boolean; startupSupported: boolean; shortcutRegistered: boolean }
-type Page = 'Dashboard' | 'Profiles' | 'Settings'
-const keys = ['Num Lock','/','*','-','7','8','9','+','4','5','6','1','2','3','Enter','0','.']
-const call = <T,>(method: string, ...args: unknown[]): Promise<T> => Call.ByName(`main.AnchorService.${method}`, ...args) as Promise<T>
+const PAGE_META: Record<NavPage, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: "Dashboard",
+    subtitle: "Your keyboard. Your control.",
+  },
+  profiles: {
+    title: "Profiles",
+    subtitle: "Organize and switch your numpad configurations.",
+  },
+  settings: {
+    title: "Settings",
+    subtitle: "Configure startup, shortcut status, and appearance.",
+  },
+};
+
 export default function App() {
-  const [state, setState] = useState<State | null>(null)
-  const [page, setPage] = useState<Page>('Dashboard')
-  const [name, setName] = useState('')
-  const [error, setError] = useState('')
-  const refresh = async () => { try { setState(await call<State>('GetState')) } catch (e) { setError(String(e)) } }
-  useEffect(() => { void refresh(); const interval = setInterval(() => { void refresh() }, 700); return () => clearInterval(interval) }, [])
-  const action = async (method: string, ...args: unknown[]) => { try { setError(''); setState(await call<State>(method, ...args)) } catch (e) { setError(String(e)) } }
-  const profile = state?.profiles.find(p => p.id === state.activeProfile)
-  return <div className="app">
-    <aside className="sidebar"><div className="brand"><div className="mark">⌘</div><div><strong>anchor<span className="brand-dot">.</span></strong><small>YOUR KEYBOARD. YOUR CONTROL.</small></div></div>
-      <div className="nav-caption">WORKSPACE</div><nav>{(['Dashboard','Profiles','Settings'] as Page[]).map((p,i)=><button key={p} className={page===p?'nav active':'nav'} onClick={()=>setPage(p)}><span className="nav-icon">{['▦','▤','⚙'][i]}</span>{p}{page===p&&<span className="nav-arrow">›</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-note"><span className="tiny-dot"/> LOCAL APPLICATION</div><div className="sidebar-version">ANCHOR · PHASE 01</div></div>
-    </aside>
-    <main className="main"><header className="topbar"><div className="breadcrumbs">WORKSPACE <span>/</span> <b>{page.toUpperCase()}</b></div><div className="header-right"><span className={state?.capture?'status-pill on':'status-pill'}><span className="tiny-dot"/>{state?.capture?'Capture active':'Capture inactive'}</span><div className="avatar">A</div></div></header>
-    <div className="content"><div className="heading"><div><div className="eyebrow">ANCHOR / {page.toUpperCase()}</div><h1>{page}</h1><p>{page==='Dashboard'?'Your keyboard. Your control.':page==='Profiles'?'Organize your numpad configurations.':'Configure how Anchor works on your PC.'}</p></div><span className="phase">PHASE 01 <span>·</span> FOUNDATION</span></div>
-    {error&&<div className="error" role="alert">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
-    {!state?<div className="panel">Connecting to Anchor backend…</div>:page==='Dashboard'?<>
-      <section className="panel control-panel"><div><div className="section-kicker">ACTIVE CONFIGURATION</div><h2>Keyboard overview</h2><p>Preview your numpad layout and manage capture mode.</p></div><div className="select-wrap"><label htmlFor="profile">CURRENT PROFILE</label><select id="profile" value={state.activeProfile} onChange={e=>void action('SelectProfile',e.target.value)}>{state.profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div></section>
-      <div className="dashboard-grid"><section className="panel keypad-panel"><div className="panel-title"><div><div className="section-kicker">LAYOUT PREVIEW</div><h2>Numeric keypad</h2></div><span className="tag">17 KEYS</span></div><div className="keyboard"><div className="key-grid">{keys.map((k,i)=><div key={k} className={`key key-${i} ${['Num Lock','Enter','+'].includes(k)?'special':''}`}><span className="key-symbol">{k}</span>{/^[0-9]$/.test(k)&&<span className="key-sub">NUM {k}</span>}</div>)}</div></div><div className="key-foot"><span className="tiny-dot"/> Key assignment is coming in Phase 2</div></section>
-      <section className="right-stack"><div className="panel capture-panel"><div className="section-kicker">SYSTEM CONTROL</div><h2>Capture mode</h2><p>Toggle Anchor's capture state. Keyboard input is not intercepted in Phase 1.</p><div className="capture-row"><div><strong>{state.capture?'Enabled':'Disabled'}</strong><small>{state.capture?'Capture state is on':'Standard keyboard behavior'}</small></div><button aria-label="Toggle capture mode" aria-pressed={state.capture} className={state.capture?'toggle enabled':'toggle'} onClick={()=>void action('ToggleCapture')}><span/></button></div><div className="shortcut"><span>GLOBAL SHORTCUT</span><kbd>CTRL</kbd><b>+</b><kbd>SHIFT</kbd><b>+</b><kbd>SPACE</kbd></div><div className="support">{state.shortcutRegistered?'Global shortcut registered successfully.':'Global shortcut unavailable on this system.'}</div></div><div className="panel info-panel"><div className="section-kicker">QUICK STATUS</div><h2>System overview</h2><div className="info-line"><span>Active profile</span><strong>{profile?.name}</strong></div><div className="info-line"><span>Capture state</span><strong>{state.capture?'Enabled':'Disabled'}</strong></div><div className="info-line"><span>Keyboard interception</span><strong>Not enabled</strong></div><div className="info-line"><span>Configuration</span><strong>Local JSON</strong></div></div></section></div>
-    </>:page==='Profiles'?<section className="panel profiles-panel"><div className="section-kicker">YOUR CONFIGURATIONS</div><h2>Profiles <span className="muted">({state.profiles.length})</span></h2><p>Choose which profile is active. Key assignments will be available in a later phase.</p><div className="profile-list">{state.profiles.map(p=><button className={p.id===state.activeProfile?'profile-item chosen':'profile-item'} key={p.id} onClick={()=>void action('SelectProfile',p.id)}><span className="profile-icon">▦</span><span><strong>{p.name}</strong><small>{p.id==='default'?'Built-in profile':'Custom profile'}</small></span><span className="profile-state">{p.id===state.activeProfile?'● Active':'Select →'}</span></button>)}</div><form onSubmit={e=>{e.preventDefault();if(name.trim()){void action('CreateProfile',name.trim());setName('')}}}><label htmlFor="new-profile">CREATE PROFILE</label><div className="create-row"><input id="new-profile" placeholder="Profile name" maxLength={60} value={name} onChange={e=>setName(e.target.value)}/><button className="primary" type="submit" disabled={!name.trim()}>+ Create profile</button></div></form></section>:<div className="settings-stack"><section className="panel settings-panel"><div className="section-kicker">GENERAL</div><h2>Startup & launch</h2><div className="setting"><div><strong>Start with Windows</strong><p>{state.startupSupported?'Creates a startup entry for your Windows user account.':'Available only in the Windows desktop build.'}</p></div><button aria-label="Start with Windows" aria-pressed={state.startWithWindows} disabled={!state.startupSupported} className={state.startWithWindows?'toggle enabled':'toggle'} onClick={()=>void action('SetStartWithWindows',!state.startWithWindows)}><span/></button></div><div className="setting"><div><strong>Launch behavior</strong><p>Standard window launch is currently supported.</p></div><span className="setting-value">Normal launch</span></div></section><section className="panel settings-panel"><div className="section-kicker">KEYBOARD</div><h2>Global shortcut</h2><div className="setting"><div><strong>Toggle capture mode</strong><p>{state.shortcutRegistered?'Registered globally through Windows.':'Shortcut could not be registered.'} Shortcut editing is coming soon.</p></div><span className="setting-value">{state.shortcut}</span></div></section><section className="panel settings-panel"><div className="section-kicker">APPEARANCE</div><h2>Theme</h2><div className="setting"><div><strong>Dark mode</strong><p>Anchor currently supports a dark appearance only.</p></div><span className="setting-value">Dark · Default</span></div></section></div>}
-    <footer>ANCHOR <span>© 2026</span><span className="footer-right">BUILT FOR WINDOWS · PHASE 1</span></footer></div></main>
-  </div>
+  const [state, setState] = useState<AppState | null>(null);
+  const [pressedKeys, setPressedKeys] = useState<Set<string>>(() => new Set());
+  const [page, setPage] = useState<NavPage>("dashboard");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadInitialState = async () => {
+      try {
+        const next = await getState();
+        if (active) {
+          setState(next);
+        }
+      } catch (err) {
+        if (active) {
+          setError(formatBackendError(err));
+        }
+      }
+    };
+
+    void loadInitialState();
+
+    const unsubscribeState = subscribeToState((next) => {
+      if (!active) return;
+      setState(next);
+      if (!next.captureReady) {
+        setPressedKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      }
+    });
+
+    const unsubscribeKeys = subscribeToKeyEvents((ev) => {
+      if (!active) return;
+      setPressedKeys((prev) => {
+        const next = new Set(prev);
+        if (ev.eventType === "KEY_DOWN") {
+          next.add(ev.keyId);
+        } else if (ev.eventType === "KEY_UP") {
+          next.delete(ev.keyId);
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      active = false;
+      unsubscribeState();
+      unsubscribeKeys();
+    };
+  }, []);
+
+  const runMutation = useCallback(
+    async (fn: () => Promise<AppState>): Promise<boolean> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const next = await fn();
+        setState(next);
+        return true;
+      } catch (err) {
+        setError(formatBackendError(err));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const handleToggleCapture = useCallback(() => {
+    void runMutation(() => toggleCapture());
+  }, [runMutation]);
+
+  const handleSelectProfile = useCallback(
+    (profileId: string) => {
+      void runMutation(() => selectProfile(profileId));
+    },
+    [runMutation],
+  );
+
+  const handleCreateProfile = useCallback(
+    (name: string) => runMutation(() => createProfile(name)),
+    [runMutation],
+  );
+
+  const handleToggleStartWithWindows = useCallback(
+    (enabled: boolean) => {
+      void runMutation(() => setStartWithWindows(enabled));
+    },
+    [runMutation],
+  );
+
+  const profiles = state?.profiles ?? [];
+  const activeProfile = profiles.find((p) => p.id === state?.activeProfile);
+  const meta = PAGE_META[page];
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-[#111315] text-[#e6e8eb]">
+      <Sidebar activePage={page} onSelectPage={setPage} />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          activePage={page}
+          numLockOn={state?.numLockOn ?? false}
+          captureEnabled={state?.captureEnabled ?? false}
+          captureReady={state?.captureReady ?? false}
+        />
+
+        <main className="flex-1 overflow-y-auto px-8 py-7">
+          <div className="mx-auto max-w-6xl">
+            <div className="mb-6">
+              <h1 className="text-2xl font-semibold tracking-tight text-[#f3f5f7]">
+                {meta.title}
+              </h1>
+              <p className="mt-1 text-sm text-[#8a939e]">{meta.subtitle}</p>
+            </div>
+
+            {error && (
+              <ErrorBanner message={error} onDismiss={() => setError(null)} />
+            )}
+
+            {!state ? (
+              <div className="rounded-lg border border-[#282d34] bg-[#181b1f] p-6 text-sm text-[#8a939e]">
+                Connecting to Anchor backend…
+              </div>
+            ) : page === "dashboard" ? (
+              <DashboardView
+                state={state}
+                activeProfile={activeProfile}
+                pressedKeys={pressedKeys}
+                busy={busy}
+                onSelectProfile={handleSelectProfile}
+                onToggleCapture={handleToggleCapture}
+              />
+            ) : page === "profiles" ? (
+              <ProfilesView
+                state={state}
+                busy={busy}
+                onSelectProfile={handleSelectProfile}
+                onCreateProfile={handleCreateProfile}
+              />
+            ) : (
+              <SettingsView
+                state={state}
+                busy={busy}
+                onToggleStartWithWindows={handleToggleStartWithWindows}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
 }

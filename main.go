@@ -2,48 +2,35 @@ package main
 
 import (
 	"embed"
-
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-)
 
-// Wails uses Go's `embed` package to embed the frontend files into the binary.
-// Any files in the frontend/dist folder will be embedded into the binary and
-// made available to the frontend.
-// See https://pkg.go.dev/embed for more information.
+	"changeme/internal/app"
+	"changeme/internal/capture"
+)
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func init() {
-	// Register a custom event whose associated data type is string.
-	// This is not required, but the binding generator will pick up registered events
-	// and provide a strongly typed JS/TS API for them.
-	application.RegisterEvent[string]("capture:changed")
+	// Register strongly typed events so the frontend updates immediately when
+	// capture eligibility, Num Lock state, or intercepted numpad keys change.
+	application.RegisterEvent[app.AppState](app.EventStateChanged)
+	application.RegisterEvent[capture.DetectedKeyEvent](app.EventKeyDetected)
 }
 
-// main function serves as the application's entry point. It initializes the application, creates a window,
-// and starts a goroutine that emits a time-based event every second. It subsequently runs the application and
-// logs any error that might occur.
 func main() {
-	service, err := newAnchorService()
+	anchorService, err := app.NewAnchorService(app.Options{})
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("initialize Anchor service: %v", err)
 	}
-	defer service.Close()
 
-	// Create a new Wails application by providing the necessary options.
-	// Variables 'Name' and 'Description' are for application metadata.
-	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
-	// 'Bind' is a list of Go struct instances. The frontend has access to the methods of these instances.
-	// 'Mac' options tailor the application when running an macOS.
-	app := application.New(application.Options{
+	wailsApp := application.New(application.Options{
 		Name:        "Anchor",
 		Description: "Your keyboard. Your control.",
 		Services: []application.Service{
-			application.NewService(&GreetService{}),
-			application.NewService(service),
+			application.NewService(anchorService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -53,30 +40,17 @@ func main() {
 		},
 	})
 
-	// Create a new window with the necessary options.
-	// 'Title' is the title of the window.
-	// 'Mac' options tailor the window when running on macOS.
-	// 'BackgroundColour' is the background colour of the window.
-	// 'URL' is the URL that will be loaded into the webview.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Anchor",
-		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
-		Width:  1120,
-		Height: 740,
-		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
-		},
-		BackgroundColour: application.NewRGB(6, 7, 15),
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "Anchor",
+		Width:            1120,
+		Height:           740,
+		MinWidth:         880,
+		MinHeight:        620,
+		BackgroundColour: application.NewRGB(17, 19, 21),
 		URL:              "/",
 	})
 
-	// Run the application. This blocks until the application has been exited.
-	err = app.Run()
-
-	// If an error occurred while running the application, log it and exit.
-	if err != nil {
+	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)
 	}
 }

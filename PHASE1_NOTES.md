@@ -1,33 +1,26 @@
-# Anchor Phase 1 implementation notes
+# Anchor — Phase 1 Implementation Notes
 
-## Changes
-- `main.go`: preserves the Wails v3 app and existing greeting service; registers `AnchorService`, renames the window and app, removes demo timer.
-- `service.go`: backend state, default/custom profiles, JSON persistence in user config directory, capture state and startup integration API.
-- `shortcut_windows.go`: Windows `RegisterHotKey` for Ctrl+Shift+Space with `MOD_NOREPEAT`, message loop, and per-user Startup-folder `.cmd` registration.
-- `thread_windows.go`: locks Windows message loop to its OS thread.
-- `shortcut_other.go`: explicit unsupported platform behavior.
-- `frontend/src/App.tsx`: dashboard, numpad, profile selection/creation, settings, backend calls and errors.
-- `frontend/src/anchor.css`: dark responsive desktop design without gradients or glass effects.
-- `frontend/src/main.tsx`: simplified existing React entry point.
+## Architecture
 
-## Limitations
-- Capture mode is a state toggle only. No numpad interception or actions.
-- Shortcut is fixed to Ctrl+Shift+Space for now; configuration architecture holds its label, but editing is not available.
-- Launch behavior is normal only; alternative modes are not implemented.
-- Uses CSS and Unicode navigation symbols because Tailwind and Lucide dependencies could not be fetched in this offline environment.
-- Wails bindings need regeneration with `wails3 generate bindings` on a Windows development machine. Existing bindings are preserved.
-- Existing `bin/anchor.exe` is the original binary, not a rebuilt Phase 1 binary.
+### Go Backend (`internal/`)
+- `main.go`: Minimal Wails v3 entry point, registers `anchor:state` typed event and `AnchorService`, configures window metadata and dark charcoal background (`#111315`).
+- `internal/config`: Persistent JSON configuration (`%APPDATA%\Anchor\config.json`), atomic save, default profile guarantees, and load normalization.
+- `internal/hotkey`: Configurable shortcut parser (`Ctrl+Shift+Space`, etc.) and Windows `RegisterHotKey` manager with `MOD_NOREPEAT` on a dedicated OS-thread-locked message loop (no keyboard hook or input interception).
+- `internal/startup`: Windows per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` integration (also migrates/cleans legacy `Anchor.cmd` startup entries) and non-Windows stub.
+- `internal/app`: `AnchorService` exposed through Wails v3 bindings with `ServiceStartup` / `ServiceShutdown` lifecycle hooks, profile management, capture state toggle, Windows startup toggle, and real-time `anchor:state` event emission.
 
-## Validation
-- TypeScript `tsc --noEmit`: passed.
-- Frontend build: blocked because uploaded node_modules only contain Windows Rolldown native binding; Linux binding cannot be downloaded offline.
-- Go formatting: passed.
-- Go tests: blocked because Go 1.26.0 required by project is not available here and network is disabled.
-- `wails3 dev`: cannot run in Linux environment without Wails CLI and Windows GUI.
+### Frontend (`frontend/src/`)
+- Styled with Tailwind CSS v4 (`@tailwindcss/vite`) and Lucide React icons using a restrained dark charcoal palette with subtle borders (no gradients, glassmorphism, or neon colors).
+- Uses Wails-generated TypeScript bindings (`frontend/bindings/changeme/internal/app/anchorservice.ts`) and subscribes to `anchor:state` events (zero polling).
+- Modular layout and view components:
+  - `src/api/anchor.ts`
+  - `src/components/layout/Sidebar.tsx` & `Header.tsx`
+  - `src/components/dashboard/DashboardView.tsx` & `NumpadGrid.tsx`
+  - `src/components/profiles/ProfilesView.tsx`
+  - `src/components/settings/SettingsView.tsx`
+  - `src/components/common/ErrorBanner.tsx` & `ToggleSwitch.tsx`
 
-## Windows verification steps
-1. Run `npm install` inside `frontend` (to obtain platform dependencies).
-2. Install Wails v3 CLI and Go 1.26 as specified by the original project.
-3. Run `wails3 generate bindings` and `wails3 dev` from the repository root.
-4. Verify shortcut works while the window is unfocused, toggles only once per key press, and does not intercept numpad input.
-5. Verify profile persistence after restart and Windows startup checkbox behavior.
+## Phase 1 Scope Boundaries
+- Capture mode is a state toggle only; global numpad interception and action execution are intentionally excluded until Phase 2.
+- Shortcut editing and alternative launch behaviors (e.g., start minimized / tray) are explicitly labeled as coming soon.
+- Dark appearance only in Phase 1.

@@ -5,10 +5,18 @@
 // @ts-ignore: Unused imports
 import type { Events } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as app$0 from "../../../../../changeme/internal/app/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as capture$0 from "../../../../../changeme/internal/capture/models.js";
+
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "capture:changed": string;
+            "anchor:key": capture$0.DetectedKeyEvent;
+            "anchor:state": app$0.AppState;
         }
     }
 }
